@@ -1,0 +1,210 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import JingleBellCore
+
+@MainActor
+private final class MockChristmasSoundPlayer: ChristmasSoundPlaying {
+    var isAmbientWindPlaying: Bool = false
+    var isPreviewPlaying: Bool = false
+    var syncedSettings: [SoundSettings] = []
+    var playedEffects: [ChristmasSoundKind] = []
+    var stopAllCount: Int = 0
+
+    func soundURL(for kind: ChristmasSoundKind) -> URL? { nil }
+
+    func sync(with settings: SoundSettings) {
+        syncedSettings.append(settings)
+        isAmbientWindPlaying = !settings.mutedAll && settings.windEnabled && settings.masterVolume > 0
+    }
+
+    func playEffect(_ kind: ChristmasSoundKind, settings: SoundSettings) {
+        guard !settings.mutedAll else { return }
+        playedEffects.append(kind)
+    }
+
+    func preview(_ kind: ChristmasSoundKind, volume: Double) {
+        isPreviewPlaying = true
+        playedEffects.append(kind)
+    }
+
+    func stopAll() {
+        isAmbientWindPlaying = false
+        isPreviewPlaying = false
+        stopAllCount += 1
+    }
+}
+
+@MainActor
+private final class MockLaunchAtLogin: LaunchAtLoginManaging {
+    var isEnabled: Bool = false
+    func setEnabled(_ enabled: Bool) -> Result<Bool, Error> {
+        isEnabled = enabled
+        return .success(enabled)
+    }
+}
+
+@Suite("JingleBell Core Tests")
+struct JingleBellTests {
+    private func makeDate(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int, _ sec: Int, tz: TimeZone = TimeZone(secondsFromGMT: 0)!) -> (Date, Calendar) {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        return (cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: sec))!, cal)
+    }
+
+    @Test("Countdown accuracy before, on, and after Christmas Day")
+    func countdownAccuracyAndRollover() {
+        let calc = CountdownCalculator()
+
+        let (dec20, cal) = makeDate(2026, 12, 20, 12, 30, 15)
+        let cd1 = calc.calculate(from: dec20, calendar: cal)
+        #expect(!cd1.isChristmasDay)
+        #expect(cd1.targetYear == 2026)
+        #expect(cd1.days == 4)
+        #expect(cd1.hours == 11)
+        #expect(cd1.minutes == 29)
+        #expect(cd1.seconds == 45)
+
+        let (dec25, _) = makeDate(2026, 12, 25, 9, 0, 0)
+        let cd2 = calc.calculate(from: dec25, calendar: cal)
+        #expect(cd2.isChristmasDay)
+        #expect(cd2.days == 0)
+
+        let (dec26, _) = makeDate(2026, 12, 26, 0, 0, 1)
+        let cd3 = calc.calculate(from: dec26, calendar: cal)
+        #expect(!cd3.isChristmasDay)
+        #expect(cd3.targetYear == 2027)
+    }
+
+    @Test("Weather mutual exclusivity prevents rain and snow simultaneously unless mixed")
+    func weatherRainSnowExclusivity() {
+        var s = JingleBellSettings()
+        s.masterOverlayEnabled = true
+        s.snowfall.isEnabled = true
+        s.weather.activeEffect = .gentleRain
+        #expect(!s.effectiveSnowEnabled)
+        #expect(s.effectiveRainEnabled)
+
+        s.weather.activeEffect = .mixedSnowAndRain
+        #expect(s.effectiveSnowEnabled)
+        #expect(s.effectiveRainEnabled)
+
+        s.masterOverlayEnabled = false
+        #expect(!s.effectiveSnowEnabled)
+        #expect(!s.effectiveRainEnabled)
+    }
+
+    @Test("Snow emitter physics respects low-power mode and wind direction")
+    func snowEmitterPhysicsAndLowPowerMode() {
+        var high = JingleBellSettings()
+        high.animationQuality = .high
+        high.lowPowerMode = false
+        high.snowfall.windDirection = 0.8
+
+        var lowPower = high
+        lowPower.lowPowerMode = true
+
+        let cfgHigh = SnowEmitterConfig(settings: high)
+        let cfgLow = SnowEmitterConfig(settings: lowPower)
+
+        #expect(cfgHigh.foregroundBirthRate > cfgLow.foregroundBirthRate)
+        #expect(cfgHigh.windAccelerationX > 0)
+    }
+
+    @Test("Animal simulation lifecycle handles walking, edge turns, and playful hops")
+    func animalSimulationLifecycle() {
+        var sim = AnimalSimulationEngine()
+        var settings = AnimalsSettings(
+            isEnabled: true,
+            enabledAnimals: [.deer, .rabbit, .penguin],
+            frequency: 1.0,
+            maxSimultaneous: 3
+        )
+        sim.syncRoster(with: settings, boundsWidth: 1200)
+        #expect(sim.actors.count == 3)
+
+        for _ in 0..<25 {
+            _ = sim.step(dt: 0.05, boundsWidth: 1200, settings: settings)
+        }
+        #expect(sim.actors.allSatisfy { $0.x >= 40 && $0.x <= 1160 })
+
+        settings.isEnabled = false
+        _ = sim.step(dt: 0.05, boundsWidth: 1200, settings: settings)
+        #expect(sim.actors.isEmpty)
+    }
+
+    @Test("Multi-display targeting, normalized placement, and Santa hat Dock strip geometry")
+    func displayGeometryAndMultiMonitor() {
+        let helper = DisplayGeometryHelper()
+        let d1 = DisplayDescriptor(id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900), visibleFrame: CGRect(x: 0, y: 64, width: 1440, height: 811), isPrimary: true)
+        let d2 = DisplayDescriptor(id: 2, frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080), visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1055), isPrimary: false)
+
+        #expect(helper.targetDisplays(mode: .allDisplays, from: [d1, d2]).count == 2)
+        #expect(helper.targetDisplays(mode: .primaryOnly, from: [d1, d2]).map(\.id) == [1])
+
+        let widgetSize = CGSize(width: 230, height: 295)
+        let origin = helper.origin(normalizedX: 0.8, normalizedY: 0.2, widgetSize: widgetSize, within: d1.visibleFrame)
+        let back = helper.normalized(from: origin, widgetSize: widgetSize, within: d1.visibleFrame)
+        #expect(abs(back.x - 0.8) < 0.01)
+        #expect(abs(back.y - 0.2) < 0.01)
+
+        let strip = helper.santaHatStripFrame(for: d1, settings: SantaHatSettings())
+        #expect(strip.minY >= d1.frame.minY)
+        #expect(strip.width > 100)
+    }
+
+    @Test("Sound defaults are muted and bundled WAV assets load in AVAudioPlayer")
+    @MainActor
+    func soundsDefaultMutedAndAssetsLoad() throws {
+        let defaults = JingleBellSettings()
+        #expect(defaults.sounds.mutedAll == true)
+        #expect(defaults.sounds.bellsEnabled == false)
+        #expect(defaults.sounds.windEnabled == false)
+        #expect(defaults.sounds.footstepsEnabled == false)
+        #expect(defaults.sounds.notificationChimeEnabled == false)
+
+        let engine = SoundEngine()
+        for kind in ChristmasSoundKind.allCases {
+            let url = engine.soundURL(for: kind)
+            #expect(url != nil)
+            if let url {
+                let player = try AVAudioPlayer(contentsOf: url)
+                #expect(player.duration > 0.5)
+            }
+        }
+    }
+
+    @Test("Settings persistence, sanitization, and controller reset")
+    @MainActor
+    func settingsPersistenceAndController() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jinglebell-test-\(UUID().uuidString)")
+        let fileURL = tempDir.appendingPathComponent("settings.json")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(fileURL: fileURL)
+        var dirty = JingleBellSettings()
+        dirty.snowfall.intensity = 99.0
+        dirty.snowfall.speed = -5.0
+        dirty.sounds.masterVolume = 4.0
+        try store.save(dirty)
+
+        let loaded = store.load()
+        #expect(loaded.snowfall.intensity == 1.0)
+        #expect(loaded.snowfall.speed == 0.2)
+        #expect(loaded.sounds.masterVolume == 1.0)
+
+        let soundMock = MockChristmasSoundPlayer()
+        let controller = JingleBellController(
+            store: store,
+            soundEngine: soundMock,
+            launchManager: MockLaunchAtLogin(),
+            startClock: false
+        )
+        controller.selectWeatherEffect(.gentleRain)
+        #expect(!controller.settings.snowfall.isEnabled)
+
+        controller.resetToDefaults()
+        #expect(controller.settings.weather.activeEffect == .none)
+        #expect(controller.settings.sounds.mutedAll == true)
+    }
+}
