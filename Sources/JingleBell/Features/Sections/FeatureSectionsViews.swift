@@ -53,6 +53,48 @@ struct SnowfallSettingsView: View {
                         .tint(ChristmasTheme.evergreen)
                     }
                 }
+
+                FestiveCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Snow Accumulation & Melting")
+                            .font(.headline)
+
+                        Toggle("Settle Snow on Dock & Desktop Bottom Edges", isOn: Binding(
+                            get: { controller.settings.snowfall.accumulateOnDesktopAndDock },
+                            set: { controller.settings.snowfall.accumulateOnDesktopAndDock = $0; controller.commitSettings() }
+                        ))
+                        .tint(ChristmasTheme.evergreen)
+
+                        LabeledSliderRow(
+                            title: "Max Drift Depth",
+                            valueLabel: "\(Int(controller.settings.snowfall.maxAccumulationDepth)) pt",
+                            value: $controller.settings.snowfall.maxAccumulationDepth,
+                            range: 8...56
+                        ) { controller.commitSettings() }
+
+                        Toggle("Auto-Melt Slowly When Snowfall Stops", isOn: Binding(
+                            get: { controller.settings.snowfall.autoMeltGradually },
+                            set: { controller.settings.snowfall.autoMeltGradually = $0; controller.commitSettings() }
+                        ))
+                        .tint(ChristmasTheme.evergreen)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                controller.meltAccumulatedSnow()
+                            } label: {
+                                Label("Melt Snow Gradually", systemImage: "sun.max.fill")
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button(role: .destructive) {
+                                controller.clearAccumulatedSnow()
+                            } label: {
+                                Label("Clear Snow Now", systemImage: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
             }
             .padding(24)
         }

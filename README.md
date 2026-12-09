@@ -6,7 +6,7 @@ JingleBell is a lightweight, 100% native macOS Swift / SwiftUI / AppKit + Core A
 
 ## Features
 
-- **Desktop Snowfall**: Multi-depth `CAEmitterLayer` snowfall rendered efficiently on the WindowServer compositor with adjustable intensity, speed, wind drift, and low-power mode across multiple displays.
+- **Desktop Snowfall & Accumulation**: Full-screen multi-depth snowfall with wind drift, flutter, and realistic snow accumulation that settles onto the macOS Dock top edge and desktop bottom edges until melted gradually or cleared. Supports adjustable intensity, speed, max drift depth, low-power mode, and multi-display setups.
 - **Christmas Animals**: Original procedural vector winter companions (**Reindeer**, **Snow Rabbit**, **Arctic Fox**, **Penguin**, **Polar Bear**) strolling and hopping along the bottom of your screen without blocking clicks or windows.
 - **Animated Christmas Tree**: 3 procedural designs (`Classic Evergreen`, `Frosted Alpine Pine`, `Golden Royal Spruce`), 3 sizes, glowing top star, twinkling ornaments, optional gift boxes, and drag-to-reposition support.
 - **Santa Hat Overlays**: Click-through floating festive Santa hats along the Dock top edge + dynamic Santa hat on JingleBell's own Dock icon.

@@ -61,6 +61,20 @@ struct MenuBarView: View {
                 ))
             }
 
+            HStack(spacing: 8) {
+                Button("Melt Snow") {
+                    controller.meltAccumulatedSnow()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button("Clear Snow") {
+                    controller.clearAccumulatedSnow()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
             Divider()
 
             HStack {

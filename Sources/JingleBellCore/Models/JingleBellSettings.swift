@@ -202,19 +202,28 @@ public struct SnowfallSettings: Codable, Equatable, Sendable {
     public var speed: Double
     public var windDirection: Double
     public var depthLayersEnabled: Bool
+    public var accumulateOnDesktopAndDock: Bool
+    public var maxAccumulationDepth: Double
+    public var autoMeltGradually: Bool
 
     public init(
         isEnabled: Bool = true,
         intensity: Double = 0.65,
         speed: Double = 1.0,
         windDirection: Double = 0.25,
-        depthLayersEnabled: Bool = true
+        depthLayersEnabled: Bool = true,
+        accumulateOnDesktopAndDock: Bool = true,
+        maxAccumulationDepth: Double = 28.0,
+        autoMeltGradually: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.intensity = max(0.05, min(1.0, intensity))
         self.speed = max(0.2, min(2.5, speed))
         self.windDirection = max(-1.0, min(1.0, windDirection))
         self.depthLayersEnabled = depthLayersEnabled
+        self.accumulateOnDesktopAndDock = accumulateOnDesktopAndDock
+        self.maxAccumulationDepth = max(8.0, min(56.0, maxAccumulationDepth))
+        self.autoMeltGradually = autoMeltGradually
     }
 }
 
@@ -417,6 +426,7 @@ public struct JingleBellSettings: Codable, Equatable, Sendable {
         snowfall.intensity = max(0.05, min(1.0, snowfall.intensity))
         snowfall.speed = max(0.2, min(2.5, snowfall.speed))
         snowfall.windDirection = max(-1.0, min(1.0, snowfall.windDirection))
+        snowfall.maxAccumulationDepth = max(8.0, min(56.0, snowfall.maxAccumulationDepth))
         animals.frequency = max(0.2, min(2.0, animals.frequency))
         animals.maxSimultaneous = max(1, min(6, animals.maxSimultaneous))
         tree.normalizedX = max(0.05, min(0.95, tree.normalizedX))

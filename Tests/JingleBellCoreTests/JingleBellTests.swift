@@ -207,4 +207,67 @@ struct JingleBellTests {
         #expect(controller.settings.weather.activeEffect == .none)
         #expect(controller.settings.sounds.mutedAll == true)
     }
+
+    @Test("Full-screen snowfall distributes across entire screen height and settles on Dock and desktop edges")
+    func fullScreenSnowAccumulationMeltAndClear() {
+        let helper = DisplayGeometryHelper()
+        let display = DisplayDescriptor(
+            id: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 72, width: 1440, height: 803),
+            isPrimary: true
+        )
+        let dockSpan = helper.dockSurfaceSpan(for: display, estimatedDockWidth: 640)
+        #expect(dockSpan != nil)
+
+        var settings = JingleBellSettings()
+        settings.snowfall.isEnabled = true
+        settings.snowfall.intensity = 1.0
+        settings.snowfall.speed = 2.0
+        settings.snowfall.windDirection = 0.4
+        settings.snowfall.accumulateOnDesktopAndDock = true
+        settings.snowfall.autoMeltGradually = false
+
+        var sim = SnowSimulationEngine()
+        sim.configure(bounds: display.frame.size, dockSpan: dockSpan, settings: settings)
+
+        // Seeded flakes must span across the full screen height, not just top edge
+        let minY = sim.flakes.map(\.y).min() ?? 900
+        let maxY = sim.flakes.map(\.y).max() ?? 0
+        #expect(minY < 300)
+        #expect(maxY > 600)
+
+        // Advance simulation long enough for many flakes to settle on Dock & desktop bottom
+        for _ in 0..<240 {
+            sim.step(dt: 0.05, settings: settings)
+        }
+        #expect(sim.hasAccumulatedSnow)
+        #expect(sim.maxDesktopAccumulation > 0.5)
+        #expect(sim.maxDockAccumulation > 0.5)
+
+        // Stopping snowfall preserves settled snow when autoMeltGradually == false
+        settings.snowfall.isEnabled = false
+        sim.clearFallingFlakes()
+        let desktopBeforePause = sim.maxDesktopAccumulation
+        for _ in 0..<40 {
+            sim.step(dt: 0.05, settings: settings)
+        }
+        #expect(sim.maxDesktopAccumulation == desktopBeforePause)
+
+        // Gradual melt reduces snow down to zero
+        sim.startMelting()
+        for _ in 0..<160 {
+            sim.step(dt: 0.05, settings: settings)
+        }
+        #expect(!sim.hasAccumulatedSnow)
+
+        // Clear immediately zeroes both layers
+        settings.snowfall.isEnabled = true
+        for _ in 0..<120 {
+            sim.step(dt: 0.05, settings: settings)
+        }
+        #expect(sim.hasAccumulatedSnow)
+        sim.clearAccumulatedSnow()
+        #expect(!sim.hasAccumulatedSnow)
+    }
 }

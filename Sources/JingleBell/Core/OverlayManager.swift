@@ -22,6 +22,19 @@ final class OverlayManager: NSObject, NSWindowDelegate {
         self.controller.onOverlaysNeedSync = { [weak self] in
             self?.syncAllOverlays()
         }
+        self.controller.onMeltSnowRequested = { [weak self] in
+            guard let self else { return }
+            for (_, pair) in self.snowWindows {
+                pair.view.meltSnow()
+            }
+        }
+        self.controller.onClearSnowRequested = { [weak self] in
+            guard let self else { return }
+            for (_, pair) in self.snowWindows {
+                pair.view.clearSnow()
+            }
+            self.syncAllOverlays()
+        }
     }
 
     func syncAllOverlays() {
@@ -48,7 +61,7 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             return
         }
 
-        // 1. Snowfall per display
+        // 1. Snowfall & Dock/desktop accumulation per display
         for display in targets {
             let entry = snowWindows[display.id] ?? {
                 let win = OverlayWindow(contentRect: display.frame, level: atmosphereLevel, clickThrough: true)
@@ -58,11 +71,13 @@ final class OverlayManager: NSObject, NSWindowDelegate {
                 snowWindows[display.id] = pair
                 return pair
             }()
-            entry.window.level = atmosphereLevel
+            let dockSpan = geometry.dockSurfaceSpan(for: display)
+            // Use Dock-above level only if user chose floatingClickThrough OR stay at atmosphereLevel so clicks never block
+            entry.window.level = settings.overlayPlacement == .floatingClickThrough ? dockHatLevel : atmosphereLevel
             entry.window.setFrame(display.frame, display: true)
             entry.view.frame = CGRect(origin: .zero, size: display.frame.size)
-            entry.view.update(settings: settings)
-            if settings.effectiveSnowEnabled {
+            entry.view.update(settings: settings, dockSpan: dockSpan)
+            if settings.effectiveSnowEnabled || entry.view.hasAccumulatedSnow {
                 entry.window.orderFrontRegardless()
             } else {
                 entry.window.orderOut(nil)
@@ -193,11 +208,9 @@ final class OverlayManager: NSObject, NSWindowDelegate {
 
     func hideAll() {
         for (_, pair) in snowWindows {
-            pair.view.update(settings: {
-                var s = controller.settings
-                s.masterOverlayEnabled = false
-                return s
-            }())
+            var disabled = controller.settings
+            disabled.masterOverlayEnabled = false
+            pair.view.update(settings: disabled, dockSpan: nil)
             pair.window.orderOut(nil)
         }
         for (_, pair) in weatherWindows {

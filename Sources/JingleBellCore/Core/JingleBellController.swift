@@ -18,6 +18,8 @@ public final class JingleBellController: ObservableObject {
 
     private nonisolated(unsafe) var countdownTimer: Timer?
     public var onOverlaysNeedSync: (() -> Void)?
+    public var onMeltSnowRequested: (() -> Void)?
+    public var onClearSnowRequested: (() -> Void)?
 
     public init(
         store: JingleBellSettingsPersisting = SettingsStore(),
@@ -114,6 +116,14 @@ public final class JingleBellController: ObservableObject {
 
     public func previewSound(_ kind: ChristmasSoundKind) {
         soundEngine.preview(kind, volume: max(0.25, settings.sounds.masterVolume))
+    }
+
+    public func meltAccumulatedSnow() {
+        onMeltSnowRequested?()
+    }
+
+    public func clearAccumulatedSnow() {
+        onClearSnowRequested?()
     }
 
     public func resetToDefaults() {
