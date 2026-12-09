@@ -71,10 +71,12 @@ final class OverlayManager: NSObject {
             }()
             let dockSpan = geometry.dockSurfaceSpan(for: display)
             entry.window.level = settings.overlayPlacement == .floatingClickThrough ? dockHatLevel : atmosphereLevel
-            entry.window.setFrame(display.frame, display: true)
-            entry.view.frame = CGRect(origin: .zero, size: display.frame.size)
+            if entry.window.frame != display.frame {
+                entry.window.setFrame(display.frame, display: true)
+                entry.view.frame = CGRect(origin: .zero, size: display.frame.size)
+            }
             entry.view.update(settings: settings, dockSpan: dockSpan)
-            if settings.effectiveSnowEnabled || entry.view.hasAccumulatedSnow {
+            if settings.effectiveSnowEnabled || entry.view.hasActiveVisuals {
                 entry.window.orderFrontRegardless()
             } else {
                 entry.window.orderOut(nil)

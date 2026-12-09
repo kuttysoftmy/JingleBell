@@ -4,8 +4,8 @@ import QuartzCore
 
 @MainActor
 final class SnowfallOverlayView: NSView {
-    private let bgEmitter = CAEmitterLayer()
-    private let fgEmitter = CAEmitterLayer()
+    private let flakeContainerLayer = CALayer()
+    private var flakePool: [CALayer] = []
 
     private let desktopDriftLayer = CAShapeLayer()
     private let desktopCrestLayer = CAShapeLayer()
@@ -15,11 +15,14 @@ final class SnowfallOverlayView: NSView {
     private var sim = SnowSimulationEngine()
     private var currentSettings = JingleBellSettings()
     private var currentDockSpan: DockSurfaceSpan?
-    private var driftTimer: Timer?
+    private var animationTimer: Timer?
     private var lastTickDate = Date()
-    private var lastEmitterSignature: String = ""
+    private var lastDriftRenderDate = Date.distantPast
+    private var lastConfiguredSize: CGSize = .zero
+    private var timerInterval: TimeInterval = 1.0 / 60.0
 
-    private let flakeImage = SnowfallOverlayView.makeSnowflakeImage(size: 28)
+    private let softFlakeImage = SnowfallOverlayView.makeSoftSnowflakeImage(size: 28)
+    private let crystalFlakeImage = SnowfallOverlayView.makeCrystalSnowflakeImage(size: 36)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -36,44 +39,40 @@ final class SnowfallOverlayView: NSView {
         sim.hasAccumulatedSnow
     }
 
+    var hasActiveVisuals: Bool {
+        !sim.flakes.isEmpty || sim.hasAccumulatedSnow
+    }
+
     override func layout() {
         super.layout()
-        let w = bounds.width
-        let h = bounds.height
+        let sizeChanged = abs(bounds.width - lastConfiguredSize.width) > 2
+            || abs(bounds.height - lastConfiguredSize.height) > 2
+        guard sizeChanged || flakeContainerLayer.frame != bounds else { return }
 
-        for emitter in [bgEmitter, fgEmitter] {
-            emitter.frame = bounds
-            let windShift = CGFloat(currentSettings.snowfall.windDirection) * 220.0
-            emitter.emitterPosition = CGPoint(x: w * 0.5 - windShift, y: h + 16)
-            emitter.emitterSize = CGSize(width: w + 640, height: 1)
-        }
+        lastConfiguredSize = bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        flakeContainerLayer.frame = bounds
         for shape in [desktopDriftLayer, desktopCrestLayer, dockDriftLayer, dockCrestLayer] {
             shape.frame = bounds
         }
+        CATransaction.commit()
 
         sim.configure(bounds: bounds.size, dockSpan: currentDockSpan, settings: currentSettings)
-        lastEmitterSignature = ""
-        updateEmitters()
+        renderFlakeSprites()
         renderDriftPaths()
     }
 
     private func setupLayers() {
         guard let root = layer else { return }
 
-        for emitter in [bgEmitter, fgEmitter] {
-            emitter.emitterShape = .line
-            emitter.emitterMode = .surface
-            emitter.birthRate = 0
-            root.addSublayer(emitter)
-        }
+        flakeContainerLayer.frame = bounds
+        flakeContainerLayer.backgroundColor = NSColor.clear.cgColor
+        root.addSublayer(flakeContainerLayer)
 
         for drift in [desktopDriftLayer, dockDriftLayer] {
             drift.fillColor = NSColor(calibratedRed: 0.94, green: 0.97, blue: 1.0, alpha: 0.92).cgColor
             drift.strokeColor = nil
-            drift.shadowColor = NSColor(calibratedRed: 0.55, green: 0.70, blue: 0.88, alpha: 0.45).cgColor
-            drift.shadowOpacity = 0.7
-            drift.shadowRadius = 4
-            drift.shadowOffset = CGSize(width: 0, height: 1)
             root.addSublayer(drift)
         }
 
@@ -91,10 +90,10 @@ final class SnowfallOverlayView: NSView {
         sim.configure(bounds: bounds.size, dockSpan: dockSpan, settings: settings)
 
         if !settings.masterOverlayEnabled {
-            stopDriftTimer()
-            bgEmitter.birthRate = 0
-            fgEmitter.birthRate = 0
-            lastEmitterSignature = "off"
+            stopAnimationTimer()
+            sim.clearFallingFlakes()
+            renderFlakeSprites()
+            flakeContainerLayer.isHidden = true
             desktopDriftLayer.isHidden = true
             desktopCrestLayer.isHidden = true
             dockDriftLayer.isHidden = true
@@ -102,146 +101,159 @@ final class SnowfallOverlayView: NSView {
             return
         }
 
+        flakeContainerLayer.isHidden = false
         desktopDriftLayer.isHidden = false
         desktopCrestLayer.isHidden = false
         dockDriftLayer.isHidden = false
         dockCrestLayer.isHidden = false
 
-        updateEmitters()
-        syncDriftTimer()
+        syncAnimationTimer()
+        renderFlakeSprites()
         renderDriftPaths()
     }
 
     func meltSnow() {
         guard sim.hasAccumulatedSnow else { return }
         sim.startMelting()
-        syncDriftTimer()
+        syncAnimationTimer()
     }
 
     func clearSnow() {
         sim.clearAccumulatedSnow()
-        syncDriftTimer()
+        syncAnimationTimer()
         renderDriftPaths()
     }
 
-    private func updateEmitters() {
-        guard currentSettings.effectiveSnowEnabled, bounds.height > 20, bounds.width > 20 else {
-            bgEmitter.birthRate = 0
-            fgEmitter.birthRate = 0
-            lastEmitterSignature = "snow-off"
-            return
+    private func desiredTimerInterval() -> TimeInterval {
+        if currentSettings.lowPowerMode {
+            return 1.0 / 15.0
         }
-
-        let cfg = SnowEmitterConfig(settings: currentSettings)
-        let sig = "\(Int(bounds.width))x\(Int(bounds.height))-\(cfg.foregroundBirthRate)-\(cfg.backgroundBirthRate)-\(cfg.baseVelocity)-\(cfg.windAccelerationX)-\(currentSettings.snowfall.depthLayersEnabled)"
-        if sig == lastEmitterSignature { return }
-        lastEmitterSignature = sig
-
-        let windShift = CGFloat(currentSettings.snowfall.windDirection) * 220.0
-        for emitter in [bgEmitter, fgEmitter] {
-            emitter.emitterPosition = CGPoint(x: bounds.width * 0.5 - windShift, y: bounds.height + 16)
-            emitter.emitterSize = CGSize(width: bounds.width + 640, height: 1)
+        switch currentSettings.effectiveQuality {
+        case .low: return 1.0 / 20.0
+        case .medium: return 1.0 / 28.0
+        case .high: return 1.0 / 36.0
         }
-
-        let bgSpeed = max(38.0, cfg.baseVelocity * 1.15)
-        let fgSpeed = max(62.0, cfg.baseVelocity * 1.85)
-        let bgLifetime = Float((bounds.height + 80.0) / (bgSpeed * 0.72))
-        let fgLifetime = Float((bounds.height + 80.0) / (fgSpeed * 0.72))
-
-        let bgCell = CAEmitterCell()
-        bgCell.contents = flakeImage
-        bgCell.birthRate = cfg.backgroundBirthRate * 1.15
-        bgCell.lifetime = bgLifetime
-        bgCell.velocity = bgSpeed
-        bgCell.velocityRange = bgSpeed * 0.22
-        bgCell.emissionLongitude = -.pi / 2
-        bgCell.emissionRange = .pi / 10
-        bgCell.xAcceleration = cfg.windAccelerationX * 0.7
-        bgCell.scale = 0.22
-        bgCell.scaleRange = 0.10
-        bgCell.alphaSpeed = 0
-        bgCell.color = NSColor(white: 1.0, alpha: 0.62).cgColor
-
-        let fgCell = CAEmitterCell()
-        fgCell.contents = flakeImage
-        fgCell.birthRate = cfg.foregroundBirthRate * 1.1
-        fgCell.lifetime = fgLifetime
-        fgCell.velocity = fgSpeed
-        fgCell.velocityRange = fgSpeed * 0.28
-        fgCell.emissionLongitude = -.pi / 2
-        fgCell.emissionRange = .pi / 8
-        fgCell.xAcceleration = cfg.windAccelerationX
-        fgCell.spin = 0.35
-        fgCell.spinRange = 0.7
-        fgCell.scale = 0.44
-        fgCell.scaleRange = 0.20
-        fgCell.alphaSpeed = 0
-        fgCell.color = NSColor(white: 1.0, alpha: 0.92).cgColor
-
-        // Pre-warm emitters so snowflakes span the full screen immediately instead of only near the top
-        let now = CACurrentMediaTime()
-        if currentSettings.snowfall.depthLayersEnabled {
-            bgEmitter.emitterCells = [bgCell]
-            bgEmitter.beginTime = now - Double(bgLifetime * 0.85)
-            bgEmitter.birthRate = 1.0
-        } else {
-            bgEmitter.emitterCells = []
-            bgEmitter.birthRate = 0
-        }
-
-        fgEmitter.emitterCells = [fgCell]
-        fgEmitter.beginTime = now - Double(fgLifetime * 0.85)
-        fgEmitter.birthRate = 1.0
     }
 
-    private func syncDriftTimer() {
-        let needsDriftUpdates = currentSettings.masterOverlayEnabled && (
-            (currentSettings.effectiveSnowEnabled && currentSettings.snowfall.accumulateOnDesktopAndDock)
+    private func syncAnimationTimer() {
+        let needsTicks = currentSettings.masterOverlayEnabled && (
+            currentSettings.effectiveSnowEnabled
+            || !sim.flakes.isEmpty
             || sim.isMeltingOut
             || ((currentSettings.snowfall.autoMeltGradually || currentSettings.effectiveRainEnabled) && sim.hasAccumulatedSnow)
         )
 
-        guard needsDriftUpdates else {
-            stopDriftTimer()
+        guard needsTicks else {
+            stopAnimationTimer()
             return
         }
 
-        if driftTimer != nil { return }
+        let targetInterval = desiredTimerInterval()
+        if animationTimer != nil && abs(targetInterval - timerInterval) < 0.002 {
+            return
+        }
+
+        stopAnimationTimer()
+        timerInterval = targetInterval
         lastTickDate = Date()
-        let interval = currentSettings.lowPowerMode ? 0.45 : 0.25
-        driftTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.stepDrifts()
+
+        let timer = Timer(timeInterval: targetInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.stepFrame()
             }
         }
-        if let driftTimer {
-            RunLoop.main.add(driftTimer, forMode: .common)
-        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
     }
 
-    private func stopDriftTimer() {
-        driftTimer?.invalidate()
-        driftTimer = nil
+    private func stopAnimationTimer() {
+        animationTimer?.invalidate()
+        animationTimer = nil
     }
 
-    private func stepDrifts() {
+    private func stepFrame() {
         let now = Date()
         let dt = now.timeIntervalSince(lastTickDate)
         lastTickDate = now
 
-        sim.step(dt: dt, settings: currentSettings)
-        renderDriftPaths()
+        let heightsChanged = sim.step(dt: dt, settings: currentSettings)
+        renderFlakeSprites()
 
-        if !currentSettings.effectiveSnowEnabled
-            && !sim.isMeltingOut
-            && (!(currentSettings.snowfall.autoMeltGradually || currentSettings.effectiveRainEnabled) || !sim.hasAccumulatedSnow) {
-            stopDriftTimer()
+        if heightsChanged || now.timeIntervalSince(lastDriftRenderDate) > 0.14 {
+            if heightsChanged {
+                renderDriftPaths()
+                lastDriftRenderDate = now
+            }
         }
+
+        let stillNeedsTicks = currentSettings.masterOverlayEnabled && (
+            currentSettings.effectiveSnowEnabled
+            || !sim.flakes.isEmpty
+            || sim.isMeltingOut
+            || ((currentSettings.snowfall.autoMeltGradually || currentSettings.effectiveRainEnabled) && sim.hasAccumulatedSnow)
+        )
+        if !stillNeedsTicks {
+            stopAnimationTimer()
+        }
+    }
+
+    private func ensureFlakePool(count: Int) {
+        guard flakePool.count < count else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while flakePool.count < count {
+            let layer = CALayer()
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.contentsGravity = .resizeAspect
+            layer.contentsScale = window?.backingScaleFactor ?? 2.0
+            layer.isHidden = true
+            flakeContainerLayer.addSublayer(layer)
+            flakePool.append(layer)
+        }
+        CATransaction.commit()
+    }
+
+    private func renderFlakeSprites() {
+        let flakes = sim.flakes
+        ensureFlakePool(count: flakes.count)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        for i in 0..<flakes.count {
+            let f = flakes[i]
+            let layer = flakePool[i]
+            let diameter = f.radius * (f.depth == 2 ? 3.2 : 2.5)
+            let desiredContents: Any? = f.depth >= 1 ? crystalFlakeImage : softFlakeImage
+            if layer.contents == nil || (f.depth >= 1) != (layer.name == "crystal") {
+                layer.contents = desiredContents
+                layer.name = f.depth >= 1 ? "crystal" : "soft"
+            }
+            layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            layer.position = CGPoint(x: f.x, y: f.y)
+            layer.opacity = Float(f.alpha)
+            if f.depth >= 1 {
+                layer.transform = CATransform3DMakeRotation(f.angle, 0, 0, 1)
+            } else {
+                layer.transform = CATransform3DIdentity
+            }
+            layer.isHidden = false
+        }
+
+        for i in flakes.count..<flakePool.count {
+            if !flakePool[i].isHidden {
+                flakePool[i].isHidden = true
+            }
+        }
+
+        CATransaction.commit()
     }
 
     private func renderDriftPaths() {
         guard currentSettings.masterOverlayEnabled else { return }
 
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         if sim.maxDesktopAccumulation > 0.15 {
             let (fill, crest) = buildDriftPaths(
                 heights: sim.desktopHeights,
@@ -273,6 +285,7 @@ final class SnowfallOverlayView: NSView {
             dockDriftLayer.path = nil
             dockCrestLayer.path = nil
         }
+        CATransaction.commit()
     }
 
     private func buildDriftPaths(
@@ -326,7 +339,7 @@ final class SnowfallOverlayView: NSView {
         return (fill, crest)
     }
 
-    private static func makeSnowflakeImage(size: Int) -> CGImage? {
+    private static func makeSoftSnowflakeImage(size: Int) -> CGImage? {
         let s = CGFloat(size)
         guard let ctx = CGContext(
             data: nil,
@@ -341,12 +354,63 @@ final class SnowfallOverlayView: NSView {
         let center = CGPoint(x: s / 2, y: s / 2)
         let colors = [
             NSColor(white: 1.0, alpha: 1.0).cgColor,
-            NSColor(white: 0.96, alpha: 0.78).cgColor,
+            NSColor(white: 0.96, alpha: 0.80).cgColor,
             NSColor(white: 0.92, alpha: 0.0).cgColor
         ] as CFArray
         if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.45, 1.0]) {
             ctx.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: s / 2, options: [])
         }
+        return ctx.makeImage()
+    }
+
+    private static func makeCrystalSnowflakeImage(size: Int) -> CGImage? {
+        let s = CGFloat(size)
+        guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        let center = CGPoint(x: s / 2, y: s / 2)
+        let r = s * 0.40
+
+        // Soft outer glow
+        let glowColors = [
+            NSColor(white: 1.0, alpha: 0.75).cgColor,
+            NSColor(white: 0.96, alpha: 0.28).cgColor,
+            NSColor(white: 0.92, alpha: 0.0).cgColor
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glowColors, locations: [0.0, 0.42, 1.0]) {
+            ctx.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: s * 0.48, options: [])
+        }
+
+        // Crisp 6-arm crystal star
+        ctx.setStrokeColor(NSColor(white: 1.0, alpha: 0.98).cgColor)
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(max(1.5, s * 0.065))
+
+        for k in 0..<6 {
+            let theta = CGFloat(k) * (.pi / 3.0)
+            let dx = cos(theta)
+            let dy = sin(theta)
+            let tip = CGPoint(x: center.x + dx * r, y: center.y + dy * r)
+            ctx.move(to: center)
+            ctx.addLine(to: tip)
+
+            // Side crystal chevrons
+            let mid = CGPoint(x: center.x + dx * r * 0.62, y: center.y + dy * r * 0.62)
+            let branchLen = r * 0.28
+            for sign in [-1.0, 1.0] {
+                let bAngle = theta + CGFloat(sign) * (.pi / 3.5)
+                ctx.move(to: mid)
+                ctx.addLine(to: CGPoint(x: mid.x + cos(bAngle) * branchLen, y: mid.y + sin(bAngle) * branchLen))
+            }
+        }
+        ctx.strokePath()
         return ctx.makeImage()
     }
 }

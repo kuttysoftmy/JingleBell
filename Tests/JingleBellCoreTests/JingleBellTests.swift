@@ -275,19 +275,48 @@ struct JingleBellTests {
         var sim = SnowSimulationEngine()
         sim.configure(bounds: display.frame.size, dockSpan: dockSpan, settings: settings)
 
-        // Seeded flakes must span across the full screen height, not just top edge
-        let minY = sim.flakes.map(\.y).min() ?? 900
-        let maxY = sim.flakes.map(\.y).max() ?? 0
-        #expect(minY < 300)
-        #expect(maxY > 600)
+        // Step 1 frame: newly spawned flakes must appear at the TOP edge (y >= bounds.height)
+        sim.step(dt: 0.05, settings: settings)
+        #expect(!sim.flakes.isEmpty)
+        let firstFlakeInitialY = sim.flakes[0].y
+        let firstFlakeInitialAngle = sim.flakes[0].angle
+        #expect(firstFlakeInitialY > display.frame.height - 10)
 
-        // Advance simulation long enough for many flakes to settle on Dock & desktop bottom
-        for _ in 0..<240 {
+        // Step multiple frames and track flake #0 moving strictly downward (gravity fall) and rotating
+        var prevY = firstFlakeInitialY
+        for _ in 0..<15 {
+            sim.step(dt: 0.04, settings: settings)
+            if sim.flakes[0].y > prevY - 1 {
+                // Only allowed if flake already hit bottom and respawned at top
+                #expect(sim.flakes[0].y >= display.frame.height)
+            }
+            prevY = sim.flakes[0].y
+        }
+        #expect(sim.flakes[0].y < firstFlakeInitialY - 40)
+        #expect(sim.flakes[0].angle != firstFlakeInitialAngle)
+
+        // Advance long enough for continuous top-to-bottom snow to span screen height and settle on Dock & desktop bottom
+        for _ in 0..<320 {
             sim.step(dt: 0.05, settings: settings)
         }
+        let minY = sim.flakes.map(\.y).min() ?? 900
+        let maxY = sim.flakes.map(\.y).max() ?? 0
+        #expect(minY < 250)
+        #expect(maxY > 650)
         #expect(sim.hasAccumulatedSnow)
         #expect(sim.maxDesktopAccumulation > 0.5)
         #expect(sim.maxDockAccumulation > 0.5)
+
+        // With accumulation disabled, snowflakes vanish at bottom and keep respawning at top with zero drift deposit
+        var noAccumSim = SnowSimulationEngine()
+        var noAccumSettings = settings
+        noAccumSettings.snowfall.accumulateOnDesktopAndDock = false
+        noAccumSim.configure(bounds: display.frame.size, dockSpan: dockSpan, settings: noAccumSettings)
+        for _ in 0..<240 {
+            noAccumSim.step(dt: 0.05, settings: noAccumSettings)
+        }
+        #expect(!noAccumSim.hasAccumulatedSnow)
+        #expect(!noAccumSim.flakes.isEmpty)
 
         // Stopping snowfall preserves settled snow when autoMeltGradually == false
         settings.snowfall.isEnabled = false
@@ -307,7 +336,7 @@ struct JingleBellTests {
 
         // Clear immediately zeroes both layers
         settings.snowfall.isEnabled = true
-        for _ in 0..<120 {
+        for _ in 0..<260 {
             sim.step(dt: 0.05, settings: settings)
         }
         #expect(sim.hasAccumulatedSnow)
