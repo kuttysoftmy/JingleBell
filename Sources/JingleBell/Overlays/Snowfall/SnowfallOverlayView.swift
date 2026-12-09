@@ -7,9 +7,12 @@ final class SnowfallOverlayView: NSView {
     private let flakeContainerLayer = CALayer()
     private var flakePool: [CALayer] = []
 
-    private let desktopDriftLayer = CAShapeLayer()
+    private let desktopGradientLayer = CAGradientLayer()
+    private let desktopDriftMask = CAShapeLayer()
     private let desktopCrestLayer = CAShapeLayer()
-    private let dockDriftLayer = CAShapeLayer()
+
+    private let dockGradientLayer = CAGradientLayer()
+    private let dockDriftMask = CAShapeLayer()
     private let dockCrestLayer = CAShapeLayer()
 
     private var sim = SnowSimulationEngine()
@@ -19,10 +22,10 @@ final class SnowfallOverlayView: NSView {
     private var lastTickDate = Date()
     private var lastDriftRenderDate = Date.distantPast
     private var lastConfiguredSize: CGSize = .zero
-    private var timerInterval: TimeInterval = 1.0 / 60.0
+    private var timerInterval: TimeInterval = 1.0 / 36.0
 
-    private let softFlakeImage = SnowfallOverlayView.makeSoftSnowflakeImage(size: 28)
-    private let crystalFlakeImage = SnowfallOverlayView.makeCrystalSnowflakeImage(size: 36)
+    private let farFlakeImage = SnowfallOverlayView.makeSoftSnowflakeImage(size: 16)
+    private let nearFlakeImage = SnowfallOverlayView.makeSoftSnowflakeImage(size: 28)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -53,9 +56,12 @@ final class SnowfallOverlayView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         flakeContainerLayer.frame = bounds
-        for shape in [desktopDriftLayer, desktopCrestLayer, dockDriftLayer, dockCrestLayer] {
-            shape.frame = bounds
-        }
+        desktopGradientLayer.frame = bounds
+        desktopDriftMask.frame = bounds
+        desktopCrestLayer.frame = bounds
+        dockGradientLayer.frame = bounds
+        dockDriftMask.frame = bounds
+        dockCrestLayer.frame = bounds
         CATransaction.commit()
 
         sim.configure(bounds: bounds.size, dockSpan: currentDockSpan, settings: currentSettings)
@@ -70,16 +76,27 @@ final class SnowfallOverlayView: NSView {
         flakeContainerLayer.backgroundColor = NSColor.clear.cgColor
         root.addSublayer(flakeContainerLayer)
 
-        for drift in [desktopDriftLayer, dockDriftLayer] {
-            drift.fillColor = NSColor(calibratedRed: 0.94, green: 0.97, blue: 1.0, alpha: 0.92).cgColor
-            drift.strokeColor = nil
-            root.addSublayer(drift)
+        let driftColors: [CGColor] = [
+            NSColor(white: 1.0, alpha: 0.96).cgColor,
+            NSColor(calibratedRed: 0.91, green: 0.95, blue: 0.99, alpha: 0.90).cgColor,
+            NSColor(calibratedRed: 0.82, green: 0.89, blue: 0.96, alpha: 0.86).cgColor
+        ]
+
+        // Bottom-up AppKit coordinate layer: startPoint (0.5, 1) is top crest, (0.5, 0) is bottom edge
+        for (gradient, mask) in [(desktopGradientLayer, desktopDriftMask), (dockGradientLayer, dockDriftMask)] {
+            gradient.colors = driftColors
+            gradient.locations = [0.0, 0.65, 1.0]
+            gradient.startPoint = CGPoint(x: 0.5, y: 1.0)
+            gradient.endPoint = CGPoint(x: 0.5, y: 0.0)
+            mask.fillColor = NSColor.white.cgColor
+            gradient.mask = mask
+            root.addSublayer(gradient)
         }
 
         for crest in [desktopCrestLayer, dockCrestLayer] {
             crest.fillColor = nil
-            crest.strokeColor = NSColor(white: 1.0, alpha: 0.85).cgColor
-            crest.lineWidth = 1.4
+            crest.strokeColor = NSColor(white: 1.0, alpha: 0.78).cgColor
+            crest.lineWidth = 1.2
             root.addSublayer(crest)
         }
     }
@@ -94,17 +111,17 @@ final class SnowfallOverlayView: NSView {
             sim.clearFallingFlakes()
             renderFlakeSprites()
             flakeContainerLayer.isHidden = true
-            desktopDriftLayer.isHidden = true
+            desktopGradientLayer.isHidden = true
             desktopCrestLayer.isHidden = true
-            dockDriftLayer.isHidden = true
+            dockGradientLayer.isHidden = true
             dockCrestLayer.isHidden = true
             return
         }
 
         flakeContainerLayer.isHidden = false
-        desktopDriftLayer.isHidden = false
+        desktopGradientLayer.isHidden = false
         desktopCrestLayer.isHidden = false
-        dockDriftLayer.isHidden = false
+        dockGradientLayer.isHidden = false
         dockCrestLayer.isHidden = false
 
         syncAnimationTimer()
@@ -223,20 +240,15 @@ final class SnowfallOverlayView: NSView {
         for i in 0..<flakes.count {
             let f = flakes[i]
             let layer = flakePool[i]
-            let diameter = f.radius * (f.depth == 2 ? 3.2 : 2.5)
-            let desiredContents: Any? = f.depth >= 1 ? crystalFlakeImage : softFlakeImage
-            if layer.contents == nil || (f.depth >= 1) != (layer.name == "crystal") {
-                layer.contents = desiredContents
-                layer.name = f.depth >= 1 ? "crystal" : "soft"
+            let diameter = f.radius * 2.0
+            let isFar = f.depth == 0
+            if layer.contents == nil || isFar != (layer.name == "far") {
+                layer.contents = isFar ? farFlakeImage : nearFlakeImage
+                layer.name = isFar ? "far" : "near"
             }
             layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
             layer.position = CGPoint(x: f.x, y: f.y)
             layer.opacity = Float(f.alpha)
-            if f.depth >= 1 {
-                layer.transform = CATransform3DMakeRotation(f.angle, 0, 0, 1)
-            } else {
-                layer.transform = CATransform3DIdentity
-            }
             layer.isHidden = false
         }
 
@@ -254,7 +266,9 @@ final class SnowfallOverlayView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if sim.maxDesktopAccumulation > 0.15 {
+        let hTotal = max(1, bounds.height)
+
+        if sim.maxDesktopAccumulation > 0.25 {
             let (fill, crest) = buildDriftPaths(
                 heights: sim.desktopHeights,
                 baselineY: 0,
@@ -263,14 +277,16 @@ final class SnowfallOverlayView: NSView {
                 columnWidth: sim.columnWidth,
                 taperEnds: false
             )
-            desktopDriftLayer.path = fill
+            desktopDriftMask.path = fill
             desktopCrestLayer.path = crest
+            desktopGradientLayer.startPoint = CGPoint(x: 0.5, y: (sim.maxDesktopAccumulation + 2.0) / hTotal)
+            desktopGradientLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
         } else {
-            desktopDriftLayer.path = nil
+            desktopDriftMask.path = nil
             desktopCrestLayer.path = nil
         }
 
-        if let dock = sim.dockSpan, sim.maxDockAccumulation > 0.15 {
+        if let dock = sim.dockSpan, sim.maxDockAccumulation > 0.25 {
             let (fill, crest) = buildDriftPaths(
                 heights: sim.dockHeights,
                 baselineY: dock.topY,
@@ -279,10 +295,12 @@ final class SnowfallOverlayView: NSView {
                 columnWidth: sim.columnWidth,
                 taperEnds: true
             )
-            dockDriftLayer.path = fill
+            dockDriftMask.path = fill
             dockCrestLayer.path = crest
+            dockGradientLayer.startPoint = CGPoint(x: 0.5, y: (dock.topY + sim.maxDockAccumulation + 2.0) / hTotal)
+            dockGradientLayer.endPoint = CGPoint(x: 0.5, y: dock.topY / hTotal)
         } else {
-            dockDriftLayer.path = nil
+            dockDriftMask.path = nil
             dockCrestLayer.path = nil
         }
         CATransaction.commit()
@@ -309,7 +327,7 @@ final class SnowfallOverlayView: NSView {
             var h = heights[col]
             if taperEnds {
                 let dist = min(x - startX, endX - x)
-                h *= min(1.0, max(0.0, dist / 20.0))
+                h *= min(1.0, max(0.0, dist / 18.0))
             }
             points.append(CGPoint(x: x, y: baselineY + h))
         }
@@ -354,63 +372,12 @@ final class SnowfallOverlayView: NSView {
         let center = CGPoint(x: s / 2, y: s / 2)
         let colors = [
             NSColor(white: 1.0, alpha: 1.0).cgColor,
-            NSColor(white: 0.96, alpha: 0.80).cgColor,
+            NSColor(white: 0.96, alpha: 0.78).cgColor,
             NSColor(white: 0.92, alpha: 0.0).cgColor
         ] as CFArray
         if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.45, 1.0]) {
             ctx.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: s / 2, options: [])
         }
-        return ctx.makeImage()
-    }
-
-    private static func makeCrystalSnowflakeImage(size: Int) -> CGImage? {
-        let s = CGFloat(size)
-        guard let ctx = CGContext(
-            data: nil,
-            width: size,
-            height: size,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-
-        let center = CGPoint(x: s / 2, y: s / 2)
-        let r = s * 0.40
-
-        // Soft outer glow
-        let glowColors = [
-            NSColor(white: 1.0, alpha: 0.75).cgColor,
-            NSColor(white: 0.96, alpha: 0.28).cgColor,
-            NSColor(white: 0.92, alpha: 0.0).cgColor
-        ] as CFArray
-        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glowColors, locations: [0.0, 0.42, 1.0]) {
-            ctx.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: s * 0.48, options: [])
-        }
-
-        // Crisp 6-arm crystal star
-        ctx.setStrokeColor(NSColor(white: 1.0, alpha: 0.98).cgColor)
-        ctx.setLineCap(.round)
-        ctx.setLineWidth(max(1.5, s * 0.065))
-
-        for k in 0..<6 {
-            let theta = CGFloat(k) * (.pi / 3.0)
-            let dx = cos(theta)
-            let dy = sin(theta)
-            let tip = CGPoint(x: center.x + dx * r, y: center.y + dy * r)
-            ctx.move(to: center)
-            ctx.addLine(to: tip)
-
-            // Side crystal chevrons
-            let mid = CGPoint(x: center.x + dx * r * 0.62, y: center.y + dy * r * 0.62)
-            let branchLen = r * 0.28
-            for sign in [-1.0, 1.0] {
-                let bAngle = theta + CGFloat(sign) * (.pi / 3.5)
-                ctx.move(to: mid)
-                ctx.addLine(to: CGPoint(x: mid.x + cos(bAngle) * branchLen, y: mid.y + sin(bAngle) * branchLen))
-            }
-        }
-        ctx.strokePath()
         return ctx.makeImage()
     }
 }

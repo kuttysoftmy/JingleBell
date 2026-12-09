@@ -199,7 +199,7 @@ public struct SnowSimulationEngine: Sendable {
                 if prevY >= surfaceY - 4 && f.y <= surfaceY {
                     landed = true
                     if canAccumulate {
-                        depositSnow(into: &dockHeights, at: col, amount: f.radius * 0.42, maxHeight: min(maxDepth * 0.65, 22))
+                        depositSnow(into: &dockHeights, at: col, amount: f.radius * 0.65, maxHeight: min(maxDepth * 0.65, 22))
                         deposited = true
                         heightsChanged = true
                     }
@@ -211,7 +211,7 @@ public struct SnowSimulationEngine: Sendable {
                 if f.y <= desktopSurfaceY {
                     landed = true
                     if canAccumulate {
-                        depositSnow(into: &desktopHeights, at: col, amount: f.radius * 0.48, maxHeight: maxDepth)
+                        depositSnow(into: &desktopHeights, at: col, amount: f.radius * 0.72, maxHeight: maxDepth)
                         deposited = true
                         heightsChanged = true
                     }
@@ -251,16 +251,16 @@ public struct SnowSimulationEngine: Sendable {
     }
 
     public func desiredFlakeCount(settings: JingleBellSettings) -> Int {
-        let areaFactor = max(0.5, min(2.0, Double(boundsSize.width * boundsSize.height) / (1440.0 * 900.0)))
-        let base = 155.0 * settings.effectiveSnowIntensity * settings.effectiveQuality.particleMultiplier * areaFactor
-        return max(16, min(320, Int(base)))
+        let areaFactor = max(0.5, min(2.2, Double(boundsSize.width * boundsSize.height) / (1440.0 * 900.0)))
+        let base = 195.0 * settings.effectiveSnowIntensity * settings.effectiveQuality.particleMultiplier * areaFactor
+        return max(20, min(360, Int(base)))
     }
 
     private mutating func spawnTopFlake(settings: JingleBellSettings) -> SnowFlake {
         let depthRoll = nextUnit()
         let depth: Int
         if settings.snowfall.depthLayersEnabled {
-            depth = depthRoll < 0.38 ? 0 : (depthRoll < 0.76 ? 1 : 2)
+            depth = depthRoll < 0.42 ? 0 : (depthRoll < 0.80 ? 1 : 2)
         } else {
             depth = 1
         }
@@ -272,23 +272,23 @@ public struct SnowSimulationEngine: Sendable {
         let alpha: CGFloat
         switch depth {
         case 0:
-            radius = 1.6 + CGFloat(nextUnit()) * 1.1
-            speedY = 72 + CGFloat(nextUnit()) * 28
-            maxSpeedY = 128
+            radius = 1.2 + CGFloat(nextUnit()) * 0.7
+            speedY = 68 + CGFloat(nextUnit()) * 26
+            maxSpeedY = 120
             gravityAccel = 8
-            alpha = 0.45 + CGFloat(nextUnit()) * 0.24
+            alpha = 0.42 + CGFloat(nextUnit()) * 0.24
         case 1:
-            radius = 2.6 + CGFloat(nextUnit()) * 1.4
-            speedY = 112 + CGFloat(nextUnit()) * 36
-            maxSpeedY = 185
-            gravityAccel = 14
-            alpha = 0.70 + CGFloat(nextUnit()) * 0.20
+            radius = 1.9 + CGFloat(nextUnit()) * 0.9
+            speedY = 104 + CGFloat(nextUnit()) * 34
+            maxSpeedY = 175
+            gravityAccel = 13
+            alpha = 0.68 + CGFloat(nextUnit()) * 0.22
         default:
-            radius = 4.0 + CGFloat(nextUnit()) * 2.1
-            speedY = 154 + CGFloat(nextUnit()) * 46
-            maxSpeedY = 250
-            gravityAccel = 20
-            alpha = 0.85 + CGFloat(nextUnit()) * 0.14
+            radius = 2.7 + CGFloat(nextUnit()) * 1.2
+            speedY = 142 + CGFloat(nextUnit()) * 42
+            maxSpeedY = 235
+            gravityAccel = 18
+            alpha = 0.84 + CGFloat(nextUnit()) * 0.14
         }
 
         let x = CGFloat(nextUnit()) * boundsSize.width
