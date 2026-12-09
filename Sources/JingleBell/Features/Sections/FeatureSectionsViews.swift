@@ -239,32 +239,33 @@ struct TreeSettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Desktop Placement")
                             .font(.headline)
+                        Text("Drag the Christmas Tree anywhere on your desktop at any time, or jump to a corner preset.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
 
                         HStack(spacing: 10) {
-                            Toggle("Enable Drag-to-Reposition on Desktop", isOn: Binding(
-                                get: { controller.isRepositionMode },
-                                set: {
-                                    controller.isRepositionMode = $0
-                                    controller.onOverlaysNeedSync?()
-                                }
-                            ))
-                            .tint(ChristmasTheme.warmGold)
-
-                            Spacer()
-
                             Button("Bottom Right") {
-                                controller.settings.tree.normalizedX = 0.92
-                                controller.settings.tree.normalizedY = 0.12
+                                controller.settings.tree.normalizedX = 0.88
+                                controller.settings.tree.normalizedY = 0.14
                                 controller.commitSettings()
                             }
                             .buttonStyle(.bordered)
 
                             Button("Bottom Left") {
                                 controller.settings.tree.normalizedX = 0.08
-                                controller.settings.tree.normalizedY = 0.12
+                                controller.settings.tree.normalizedY = 0.14
                                 controller.commitSettings()
                             }
                             .buttonStyle(.bordered)
+
+                            Button("Top Right") {
+                                controller.settings.tree.normalizedX = 0.88
+                                controller.settings.tree.normalizedY = 0.84
+                                controller.commitSettings()
+                            }
+                            .buttonStyle(.bordered)
+
+                            Spacer()
                         }
                     }
                 }
@@ -283,58 +284,19 @@ struct SantaHatsSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 FestiveCard {
                     FestiveSectionHeader(
-                        title: "Santa Hat Overlays",
-                        subtitle: "Safe click-through Dock-edge Santa hats + JingleBell Dock icon hat.",
+                        title: "JingleBell Icon Hat",
+                        subtitle: "Keep your macOS Dock completely clean; optionally add a Santa hat to JingleBell's own icon.",
                         systemImage: "sparkles",
                         tint: ChristmasTheme.festiveRed,
                         toggleBinding: Binding(
-                            get: { controller.settings.santaHats.isEnabled },
-                            set: { controller.settings.santaHats.isEnabled = $0; controller.commitSettings() }
+                            get: { controller.settings.santaHats.isEnabled && controller.settings.santaHats.decorateJingleBellDockIcon },
+                            set: {
+                                controller.settings.santaHats.isEnabled = $0
+                                controller.settings.santaHats.decorateJingleBellDockIcon = $0
+                                controller.commitSettings()
+                            }
                         )
                     )
-                }
-
-                FestiveCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Hat Size & Positioning")
-                            .font(.headline)
-
-                        LabeledSliderRow(
-                            title: "Hat Size",
-                            valueLabel: String(format: "%.1fx", controller.settings.santaHats.hatScale),
-                            value: $controller.settings.santaHats.hatScale,
-                            range: 0.5...2.0
-                        ) { controller.commitSettings() }
-
-                        Stepper(
-                            "Hats Along Dock Row: \(controller.settings.santaHats.hatCountAlongDock)",
-                            value: Binding(
-                                get: { controller.settings.santaHats.hatCountAlongDock },
-                                set: { controller.settings.santaHats.hatCountAlongDock = $0; controller.commitSettings() }
-                            ),
-                            in: 1...14
-                        )
-
-                        LabeledSliderRow(
-                            title: "Horizontal Offset",
-                            valueLabel: "\(Int(controller.settings.santaHats.offsetX)) pt",
-                            value: $controller.settings.santaHats.offsetX,
-                            range: -60...60
-                        ) { controller.commitSettings() }
-
-                        LabeledSliderRow(
-                            title: "Vertical Offset",
-                            valueLabel: "\(Int(controller.settings.santaHats.offsetY)) pt",
-                            value: $controller.settings.santaHats.offsetY,
-                            range: -40...80
-                        ) { controller.commitSettings() }
-
-                        Toggle("Add Santa Hat to JingleBell's Own Dock Icon", isOn: Binding(
-                            get: { controller.settings.santaHats.decorateJingleBellDockIcon },
-                            set: { controller.settings.santaHats.decorateJingleBellDockIcon = $0; controller.commitSettings() }
-                        ))
-                        .tint(ChristmasTheme.evergreen)
-                    }
                 }
 
                 FestiveCard {
@@ -342,9 +304,9 @@ struct SantaHatsSettingsView: View {
                         Image(systemName: "info.circle")
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("macOS Dock Protection Note")
+                            Text("Clean Dock Policy & macOS SIP Note")
                                 .font(.subheadline.weight(.semibold))
-                            Text("macOS System Integrity Protection (SIP) prevents third-party apps from reading exact Dock icon coordinates or injecting overlays into other app icons/bundles. JingleBell safely decorates its own Dock icon and floats a click-through festive Santa hat strip above the Dock area without modifying system files or other apps.")
+                            Text("To keep your macOS Dock uncluttered and avoid overlaying third-party Dock icons, JingleBell does not display hats across the Dock. You can optionally display a festive Santa hat on JingleBell's own app icon above.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -392,31 +354,33 @@ struct CountdownSettingsView: View {
                         ))
                         .tint(ChristmasTheme.evergreen)
 
+                        Text("Drag the floating Countdown widget anywhere on your desktop — its position is saved automatically and avoids overlapping the Christmas Tree or macOS desktop widgets.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
                         HStack {
-                            Toggle("Enable Drag-to-Reposition Widget", isOn: Binding(
-                                get: { controller.isRepositionMode },
-                                set: {
-                                    controller.isRepositionMode = $0
-                                    controller.onOverlaysNeedSync?()
-                                }
-                            ))
-                            .tint(ChristmasTheme.warmGold)
-
-                            Spacer()
-
                             Button("Top Left") {
-                                controller.settings.countdown.normalizedX = 0.06
-                                controller.settings.countdown.normalizedY = 0.88
+                                controller.settings.countdown.normalizedX = 0.04
+                                controller.settings.countdown.normalizedY = 0.90
                                 controller.commitSettings()
                             }
                             .buttonStyle(.bordered)
 
                             Button("Top Right") {
-                                controller.settings.countdown.normalizedX = 0.94
-                                controller.settings.countdown.normalizedY = 0.88
+                                controller.settings.countdown.normalizedX = 0.96
+                                controller.settings.countdown.normalizedY = 0.90
                                 controller.commitSettings()
                             }
                             .buttonStyle(.bordered)
+
+                            Button("Bottom Left") {
+                                controller.settings.countdown.normalizedX = 0.04
+                                controller.settings.countdown.normalizedY = 0.14
+                                controller.commitSettings()
+                            }
+                            .buttonStyle(.bordered)
+
+                            Spacer()
                         }
                     }
                 }

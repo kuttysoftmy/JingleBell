@@ -1,5 +1,7 @@
+import AppKit
 import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
 @testable import JingleBellCore
 
@@ -151,6 +153,48 @@ struct JingleBellTests {
         let strip = helper.santaHatStripFrame(for: d1, settings: SantaHatSettings())
         #expect(strip.minY >= d1.frame.minY)
         #expect(strip.width > 100)
+
+        // Default Dock Santa hats disabled to keep Dock clean
+        let defaults = JingleBellSettings()
+        #expect(defaults.santaHats.isEnabled == false)
+
+        // Overlap prevention nudges Countdown clear of Christmas Tree & macOS Desktop Widgets
+        let treeRect = CGRect(x: 1100, y: 120, width: 230, height: 295)
+        let desktopWidget1 = CGRect(x: 8, y: 678, width: 180, height: 180)
+        let desktopWidget2 = CGRect(x: 188, y: 678, width: 180, height: 180)
+        let cdSize = CGSize(width: 248, height: 102)
+        let resolvedOrigin = helper.resolveNonOverlappingOrigin(
+            candidate: CGPoint(x: 1120, y: 200),
+            widgetSize: cdSize,
+            avoiding: treeRect,
+            within: d1.visibleFrame,
+            padding: 16
+        )
+        let resolvedRect = CGRect(origin: resolvedOrigin, size: cdSize)
+        #expect(!resolvedRect.intersects(treeRect))
+
+        let resolvedMultiOrigin = helper.resolveNonOverlappingOrigin(
+            candidate: CGPoint(x: 175, y: 700),
+            widgetSize: cdSize,
+            avoiding: [desktopWidget1, desktopWidget2, treeRect],
+            within: d1.visibleFrame,
+            padding: 16
+        )
+        let resolvedMultiRect = CGRect(origin: resolvedMultiOrigin, size: cdSize)
+        #expect(!resolvedMultiRect.intersects(desktopWidget1))
+        #expect(!resolvedMultiRect.intersects(desktopWidget2))
+        #expect(!resolvedMultiRect.intersects(treeRect))
+
+        // Default countdown placement avoids top-left macOS desktop widgets
+        let defaultCdOrigin = helper.origin(
+            normalizedX: defaults.countdown.normalizedX,
+            normalizedY: defaults.countdown.normalizedY,
+            widgetSize: cdSize,
+            within: d1.visibleFrame
+        )
+        let defaultCdRect = CGRect(origin: defaultCdOrigin, size: cdSize)
+        #expect(!defaultCdRect.intersects(desktopWidget1))
+        #expect(!defaultCdRect.intersects(desktopWidget2))
     }
 
     @Test("Sound defaults are muted and bundled WAV assets load in AVAudioPlayer")
@@ -269,5 +313,83 @@ struct JingleBellTests {
         #expect(sim.hasAccumulatedSnow)
         sim.clearAccumulatedSnow()
         #expect(!sim.hasAccumulatedSnow)
+    }
+
+    @Test("Draggable desktop widget handles AppKit hitTest, left-mouse dragging, and context menu actions")
+    @MainActor
+    func draggableDesktopWidgetDraggingAndMenu() {
+        _ = NSApplication.shared
+        let initialRect = CGRect(x: 200, y: 300, width: 248, height: 102)
+        let window = OverlayWindow(contentRect: initialRect, level: .floating, clickThrough: false)
+        let host = DraggableWidgetHostingView(
+            rootView: VStack {
+                Text("Christmas Countdown")
+                Text("15d 04h")
+            }
+            .frame(width: 248, height: 102)
+        )
+        window.contentView = host
+        window.layoutIfNeeded()
+
+        var dragMoveCount = 0
+        var finalEndedOrigin: CGPoint?
+        host.onDragMoved = { _ in dragMoveCount += 1 }
+        host.onDragEnded = { origin in finalEndedOrigin = origin }
+
+        #expect(window.ignoresMouseEvents == false)
+        #expect(window.canBecomeKey == false)
+        #expect(host.acceptsFirstMouse(for: nil) == true)
+
+        // Hit-test inside widget must return the hosting view itself so child SwiftUI views don't swallow drags
+        let pointInSuperview = host.convert(CGPoint(x: 120, y: 50), to: host.superview)
+        #expect(host.hitTest(pointInSuperview) === host)
+
+        let downEvent = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: CGPoint(x: 120, y: 50),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1.0
+        )!
+        host.mouseDown(with: downEvent)
+
+        // Simulate dragging pointer +140pt right and +80pt up relative to current window frame
+        let dragEvent = NSEvent.mouseEvent(
+            with: .leftMouseDragged,
+            location: CGPoint(x: 260, y: 130),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 1.0
+        )!
+        host.mouseDragged(with: dragEvent)
+
+        let upEvent = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: CGPoint(x: 120, y: 50),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 3,
+            clickCount: 1,
+            pressure: 0.0
+        )!
+        host.mouseUp(with: upEvent)
+
+        #expect(dragMoveCount == 1)
+        #expect(finalEndedOrigin != nil)
+        #expect(window.frame.origin != initialRect.origin)
+
+        let menu = host.menu(for: downEvent)
+        #expect(menu?.items.map(\.title) == ["Reset Position", "Hide Widget"])
+        window.close()
     }
 }

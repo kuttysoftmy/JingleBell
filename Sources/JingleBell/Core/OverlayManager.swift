@@ -3,18 +3,18 @@ import JingleBellCore
 import SwiftUI
 
 @MainActor
-final class OverlayManager: NSObject, NSWindowDelegate {
+final class OverlayManager: NSObject {
     private let controller: JingleBellController
     private let geometry = DisplayGeometryHelper()
 
     private var snowWindows: [UInt32: (window: OverlayWindow, view: SnowfallOverlayView)] = [:]
     private var weatherWindows: [UInt32: (window: OverlayWindow, view: WeatherOverlayView)] = [:]
     private var animalWindows: [UInt32: OverlayWindow] = [:]
-    private var santaWindows: [UInt32: OverlayWindow] = [:]
 
     private var treeWindow: OverlayWindow?
     private var countdownWindow: OverlayWindow?
     private var activeTargetDisplayFrame: CGRect = .zero
+    private var isUserDraggingWidget = false
 
     init(controller: JingleBellController) {
         self.controller = controller
@@ -44,16 +44,14 @@ final class OverlayManager: NSObject, NSWindowDelegate {
         let targetIDs = Set(targets.map(\.id))
 
         let desktopAboveLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        let decoAboveLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 2)
+        let decoAboveLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 3)
         let atmosphereLevel: NSWindow.Level = settings.overlayPlacement == .aboveWallpaper ? desktopAboveLevel : .floating
         let foregroundLevel: NSWindow.Level = settings.overlayPlacement == .aboveWallpaper ? decoAboveLevel : .floating
         let dockHatLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
 
-        // Clean up windows for disconnected / untargeted displays
         cleanupRemoved(from: &snowWindows, keeping: targetIDs) { $0.window }
         cleanupRemoved(from: &weatherWindows, keeping: targetIDs) { $0.window }
         cleanupRemoved(from: &animalWindows, keeping: targetIDs) { $0 }
-        cleanupRemoved(from: &santaWindows, keeping: targetIDs) { $0 }
 
         guard settings.masterOverlayEnabled else {
             hideAll()
@@ -61,7 +59,7 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             return
         }
 
-        // 1. Snowfall & Dock/desktop accumulation per display
+        // 1. Full-screen Snowfall & Dock/desktop accumulation per display (click-through)
         for display in targets {
             let entry = snowWindows[display.id] ?? {
                 let win = OverlayWindow(contentRect: display.frame, level: atmosphereLevel, clickThrough: true)
@@ -72,7 +70,6 @@ final class OverlayManager: NSObject, NSWindowDelegate {
                 return pair
             }()
             let dockSpan = geometry.dockSurfaceSpan(for: display)
-            // Use Dock-above level only if user chose floatingClickThrough OR stay at atmosphereLevel so clicks never block
             entry.window.level = settings.overlayPlacement == .floatingClickThrough ? dockHatLevel : atmosphereLevel
             entry.window.setFrame(display.frame, display: true)
             entry.view.frame = CGRect(origin: .zero, size: display.frame.size)
@@ -84,8 +81,11 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             }
         }
 
-        // 2. Weather effects per display
-        let hasWeather = settings.weather.activeEffect != .none && settings.weather.activeEffect != .snow && settings.weather.activeEffect != .lightSnow && settings.weather.activeEffect != .heavySnow
+        // 2. Weather effects per display (click-through)
+        let hasWeather = settings.weather.activeEffect != .none
+            && settings.weather.activeEffect != .snow
+            && settings.weather.activeEffect != .lightSnow
+            && settings.weather.activeEffect != .heavySnow
         for display in targets {
             let entry = weatherWindows[display.id] ?? {
                 let win = OverlayWindow(contentRect: display.frame, level: atmosphereLevel, clickThrough: true)
@@ -106,7 +106,7 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             }
         }
 
-        // 3. Winter animals band along bottom/Dock top edge per display
+        // 3. Winter animals band along bottom/Dock top edge per display (click-through)
         let animalsActive = settings.animals.isEnabled && !settings.animals.enabledAnimals.isEmpty
         for display in targets {
             let bandY = display.bottomDockInset > 8 ? (display.frame.minY + display.bottomDockInset - 4) : display.visibleFrame.minY
@@ -126,51 +126,53 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             }
         }
 
-        // 4. Santa Hats Dock Overlay Strip + JingleBell Dock Icon
+        // Keep the macOS Dock completely clean (no hats across the Dock).
         SantaHatDockIconComposer.apply(enabled: settings.santaHats.isEnabled && settings.santaHats.decorateJingleBellDockIcon)
-        for display in targets {
-            let stripRect = geometry.santaHatStripFrame(for: display, settings: settings.santaHats)
-            let win = santaWindows[display.id] ?? {
-                let w = OverlayWindow(contentRect: stripRect, level: dockHatLevel, clickThrough: true)
-                w.contentView = NSHostingView(rootView: SantaHatOverlayView(settings: settings.santaHats))
-                santaWindows[display.id] = w
-                return w
-            }()
-            win.level = dockHatLevel
-            win.setFrame(stripRect, display: true)
-            if let host = win.contentView as? NSHostingView<SantaHatOverlayView> {
-                host.rootView = SantaHatOverlayView(settings: settings.santaHats)
-            }
-            if settings.santaHats.isEnabled {
-                win.orderFrontRegardless()
-            } else {
-                win.orderOut(nil)
-            }
-        }
 
-        // 5. Christmas Tree & Countdown Widget on Primary Display
+        // 4. Freely Draggable Christmas Tree & Countdown Widget with Non-Overlap Guarantee
+        guard !isUserDraggingWidget else { return }
         guard let primary = targets.first(where: \.isPrimary) ?? targets.first else { return }
         activeTargetDisplayFrame = primary.visibleFrame
+        let systemWidgets = currentDesktopObstacles(for: allDisplays, targetVisibleFrame: primary.visibleFrame)
 
-        let repositionable = controller.isRepositionMode
         let treeSize = settings.tree.size.canvasSize
-        let treeOrigin = geometry.origin(
+        let rawTreeOrigin = geometry.origin(
             normalizedX: settings.tree.normalizedX,
             normalizedY: settings.tree.normalizedY,
             widgetSize: treeSize,
             within: primary.visibleFrame
         )
-        let treeRect = CGRect(origin: treeOrigin, size: treeSize)
+        let safeTreeOrigin = geometry.resolveNonOverlappingOrigin(
+            candidate: rawTreeOrigin,
+            widgetSize: treeSize,
+            avoiding: systemWidgets,
+            within: primary.visibleFrame
+        )
+        let treeRect = CGRect(origin: safeTreeOrigin, size: treeSize)
         if treeWindow == nil {
-            let w = OverlayWindow(contentRect: treeRect, level: foregroundLevel, clickThrough: !repositionable)
-            w.delegate = self
-            w.contentView = NSHostingView(rootView: ChristmasTreeOverlayView(controller: controller))
+            let w = OverlayWindow(contentRect: treeRect, level: foregroundLevel, clickThrough: false)
+            let host = DraggableWidgetHostingView(rootView: ChristmasTreeOverlayView(controller: controller))
+            host.onDragMoved = { [weak self] _ in
+                self?.isUserDraggingWidget = true
+            }
+            host.onDragEnded = { [weak self] finalOrigin in
+                self?.handleTreeDragEnded(finalOrigin: finalOrigin)
+            }
+            host.onHideRequested = { [weak self] in
+                self?.controller.settings.tree.isEnabled = false
+                self?.controller.commitSettings()
+            }
+            host.onResetPositionRequested = { [weak self] in
+                self?.controller.settings.tree.normalizedX = 0.88
+                self?.controller.settings.tree.normalizedY = 0.14
+                self?.controller.commitSettings()
+            }
+            w.contentView = host
             treeWindow = w
         }
         if let tw = treeWindow {
-            tw.level = repositionable ? .floating : foregroundLevel
-            tw.ignoresMouseEvents = !repositionable
-            tw.isMovableByWindowBackground = repositionable
+            tw.level = foregroundLevel
+            tw.ignoresMouseEvents = false
             tw.setFrame(treeRect, display: true)
             if settings.tree.isEnabled {
                 tw.orderFrontRegardless()
@@ -179,24 +181,48 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             }
         }
 
-        let cdSize = CGSize(width: 248, height: 96)
-        let cdOrigin = geometry.origin(
+        let cdSize = CGSize(width: 248, height: 102)
+        let rawCdOrigin = geometry.origin(
             normalizedX: settings.countdown.normalizedX,
             normalizedY: settings.countdown.normalizedY,
             widgetSize: cdSize,
             within: primary.visibleFrame
         )
-        let cdRect = CGRect(origin: cdOrigin, size: cdSize)
+        var countdownObstacles = systemWidgets
+        if settings.tree.isEnabled {
+            countdownObstacles.append(treeRect)
+        }
+        let safeCdOrigin = geometry.resolveNonOverlappingOrigin(
+            candidate: rawCdOrigin,
+            widgetSize: cdSize,
+            avoiding: countdownObstacles,
+            within: primary.visibleFrame
+        )
+        let cdRect = CGRect(origin: safeCdOrigin, size: cdSize)
         if countdownWindow == nil {
-            let w = OverlayWindow(contentRect: cdRect, level: foregroundLevel, clickThrough: !repositionable)
-            w.delegate = self
-            w.contentView = NSHostingView(rootView: CountdownOverlayView(controller: controller))
+            let w = OverlayWindow(contentRect: cdRect, level: foregroundLevel, clickThrough: false)
+            let host = DraggableWidgetHostingView(rootView: CountdownOverlayView(controller: controller))
+            host.onDragMoved = { [weak self] _ in
+                self?.isUserDraggingWidget = true
+            }
+            host.onDragEnded = { [weak self] finalOrigin in
+                self?.handleCountdownDragEnded(finalOrigin: finalOrigin)
+            }
+            host.onHideRequested = { [weak self] in
+                self?.controller.settings.countdown.showDesktopWidget = false
+                self?.controller.commitSettings()
+            }
+            host.onResetPositionRequested = { [weak self] in
+                self?.controller.settings.countdown.normalizedX = 0.95
+                self?.controller.settings.countdown.normalizedY = 0.90
+                self?.controller.commitSettings()
+            }
+            w.contentView = host
             countdownWindow = w
         }
         if let cw = countdownWindow {
-            cw.level = repositionable ? .floating : foregroundLevel
-            cw.ignoresMouseEvents = !repositionable
-            cw.isMovableByWindowBackground = repositionable
+            cw.level = foregroundLevel
+            cw.ignoresMouseEvents = false
             cw.setFrame(cdRect, display: true)
             if settings.countdown.showDesktopWidget {
                 cw.orderFrontRegardless()
@@ -214,41 +240,73 @@ final class OverlayManager: NSObject, NSWindowDelegate {
             pair.window.orderOut(nil)
         }
         for (_, pair) in weatherWindows {
-            pair.view.update(settings: {
-                var s = controller.settings
-                s.masterOverlayEnabled = false
-                return s
-            }())
+            var disabled = controller.settings
+            disabled.masterOverlayEnabled = false
+            pair.view.update(settings: disabled)
             pair.window.orderOut(nil)
         }
         for (_, w) in animalWindows { w.orderOut(nil) }
-        for (_, w) in santaWindows { w.orderOut(nil) }
         treeWindow?.orderOut(nil)
         countdownWindow?.orderOut(nil)
     }
 
-    func windowDidMove(_ notification: Notification) {
-        guard controller.isRepositionMode, activeTargetDisplayFrame.width > 0 else { return }
-        guard let moved = notification.object as? NSWindow else { return }
-        if moved === treeWindow {
-            let norm = geometry.normalized(
-                from: moved.frame.origin,
-                widgetSize: moved.frame.size,
-                within: activeTargetDisplayFrame
-            )
-            controller.settings.tree.normalizedX = norm.x
-            controller.settings.tree.normalizedY = norm.y
-            controller.commitSettings()
-        } else if moved === countdownWindow {
-            let norm = geometry.normalized(
-                from: moved.frame.origin,
-                widgetSize: moved.frame.size,
-                within: activeTargetDisplayFrame
-            )
-            controller.settings.countdown.normalizedX = norm.x
-            controller.settings.countdown.normalizedY = norm.y
-            controller.commitSettings()
+    private func handleTreeDragEnded(finalOrigin: CGPoint) {
+        isUserDraggingWidget = false
+        guard activeTargetDisplayFrame.width > 0 else { return }
+        let treeSize = controller.settings.tree.size.canvasSize
+        var obstacles = currentDesktopObstacles(
+            for: controller.displayManager.displays,
+            targetVisibleFrame: activeTargetDisplayFrame
+        )
+        if controller.settings.countdown.showDesktopWidget, let cdFrame = countdownWindow?.frame {
+            obstacles.append(cdFrame)
         }
+        let safeOrigin = geometry.resolveNonOverlappingOrigin(
+            candidate: finalOrigin,
+            widgetSize: treeSize,
+            avoiding: obstacles,
+            within: activeTargetDisplayFrame
+        )
+        treeWindow?.setFrameOrigin(safeOrigin)
+        let norm = geometry.normalized(from: safeOrigin, widgetSize: treeSize, within: activeTargetDisplayFrame)
+        controller.settings.tree.normalizedX = norm.x
+        controller.settings.tree.normalizedY = norm.y
+        controller.commitSettings()
+    }
+
+    private func handleCountdownDragEnded(finalOrigin: CGPoint) {
+        isUserDraggingWidget = false
+        guard activeTargetDisplayFrame.width > 0 else { return }
+        let cdSize = CGSize(width: 248, height: 102)
+        var obstacles = currentDesktopObstacles(
+            for: controller.displayManager.displays,
+            targetVisibleFrame: activeTargetDisplayFrame
+        )
+        if controller.settings.tree.isEnabled, let treeFrame = treeWindow?.frame {
+            obstacles.append(treeFrame)
+        }
+        let safeOrigin = geometry.resolveNonOverlappingOrigin(
+            candidate: finalOrigin,
+            widgetSize: cdSize,
+            avoiding: obstacles,
+            within: activeTargetDisplayFrame
+        )
+        countdownWindow?.setFrameOrigin(safeOrigin)
+        let norm = geometry.normalized(from: safeOrigin, widgetSize: cdSize, within: activeTargetDisplayFrame)
+        controller.settings.countdown.normalizedX = norm.x
+        controller.settings.countdown.normalizedY = norm.y
+        controller.commitSettings()
+    }
+
+    private func currentDesktopObstacles(
+        for displays: [DisplayDescriptor],
+        targetVisibleFrame: CGRect
+    ) -> [CGRect] {
+        let primaryHeight = displays.first(where: \.isPrimary)?.frame.height
+            ?? displays.first?.frame.height
+            ?? targetVisibleFrame.maxY
+        return geometry.desktopWidgetRects(primaryScreenHeight: primaryHeight)
+            .filter { $0.intersects(targetVisibleFrame) }
     }
 
     private func cleanupRemoved<T>(from map: inout [UInt32: T], keeping ids: Set<UInt32>, windowOf: (T) -> NSWindow) {

@@ -146,30 +146,44 @@ struct DashboardView: View {
                 Text("Quick Desktop Controls")
                     .font(.headline)
 
-                quickRow("Desktop Snowfall", icon: "snowflake", isOn: Binding(
+                quickRow("Show Desktop Snowfall", icon: "snowflake", isOn: Binding(
                     get: { controller.settings.snowfall.isEnabled },
                     set: { controller.settings.snowfall.isEnabled = $0; controller.commitSettings() }
                 ), tab: .snowfall)
                 Divider()
-                quickRow("Christmas Animals", icon: "pawprint.fill", isOn: Binding(
+                quickRow("Show Winter Animals", icon: "pawprint.fill", isOn: Binding(
                     get: { controller.settings.animals.isEnabled },
                     set: { controller.settings.animals.isEnabled = $0; controller.commitSettings() }
                 ), tab: .animals)
                 Divider()
-                quickRow("Animated Christmas Tree", icon: "tree.fill", isOn: Binding(
+                quickRow("Show Christmas Tree", icon: "tree.fill", isOn: Binding(
                     get: { controller.settings.tree.isEnabled },
                     set: { controller.settings.tree.isEnabled = $0; controller.commitSettings() }
                 ), tab: .tree)
                 Divider()
-                quickRow("Santa Hat Dock Overlay", icon: "sparkles", isOn: Binding(
-                    get: { controller.settings.santaHats.isEnabled },
-                    set: { controller.settings.santaHats.isEnabled = $0; controller.commitSettings() }
-                ), tab: .santaHats)
-                Divider()
-                quickRow("Desktop Countdown Widget", icon: "clock.fill", isOn: Binding(
+                quickRow("Show Desktop Countdown Widget", icon: "clock.fill", isOn: Binding(
                     get: { controller.settings.countdown.showDesktopWidget },
                     set: { controller.settings.countdown.showDesktopWidget = $0; controller.commitSettings() }
                 ), tab: .countdown)
+                Divider()
+                quickRow("Show Menu Bar Countdown", icon: "menubar.rectangle", isOn: Binding(
+                    get: { controller.settings.countdown.showMenuBarCountdown },
+                    set: { controller.settings.countdown.showMenuBarCountdown = $0; controller.commitSettings() }
+                ), tab: .countdown)
+                Divider()
+                quickRow("Weather Effects", icon: "cloud.snow.fill", isOn: Binding(
+                    get: { controller.settings.weather.activeEffect != .none },
+                    set: { controller.selectWeatherEffect($0 ? .ambientSparkle : .none) }
+                ), tab: .weather)
+                Divider()
+                quickRow("JingleBell Dock Icon Hat", icon: "sparkles", isOn: Binding(
+                    get: { controller.settings.santaHats.isEnabled && controller.settings.santaHats.decorateJingleBellDockIcon },
+                    set: {
+                        controller.settings.santaHats.isEnabled = $0
+                        controller.settings.santaHats.decorateJingleBellDockIcon = $0
+                        controller.commitSettings()
+                    }
+                ), tab: .santaHats)
             }
         }
     }

@@ -39,21 +39,25 @@ struct MenuBarView: View {
             Divider()
 
             VStack(spacing: 6) {
-                quickToggle("Snowfall", icon: "snowflake", isOn: Binding(
+                quickToggle("Show Snowfall", icon: "snowflake", isOn: Binding(
                     get: { controller.settings.snowfall.isEnabled },
                     set: { controller.settings.snowfall.isEnabled = $0; controller.commitSettings() }
                 ))
-                quickToggle("Winter Animals", icon: "hare.fill", isOn: Binding(
+                quickToggle("Show Animals", icon: "hare.fill", isOn: Binding(
                     get: { controller.settings.animals.isEnabled },
                     set: { controller.settings.animals.isEnabled = $0; controller.commitSettings() }
                 ))
-                quickToggle("Christmas Tree", icon: "tree.fill", isOn: Binding(
+                quickToggle("Show Christmas Tree", icon: "tree.fill", isOn: Binding(
                     get: { controller.settings.tree.isEnabled },
                     set: { controller.settings.tree.isEnabled = $0; controller.commitSettings() }
                 ))
-                quickToggle("Santa Hats", icon: "sparkles", isOn: Binding(
-                    get: { controller.settings.santaHats.isEnabled },
-                    set: { controller.settings.santaHats.isEnabled = $0; controller.commitSettings() }
+                quickToggle("Show Desktop Countdown", icon: "clock.fill", isOn: Binding(
+                    get: { controller.settings.countdown.showDesktopWidget },
+                    set: { controller.settings.countdown.showDesktopWidget = $0; controller.commitSettings() }
+                ))
+                quickToggle("Menu Bar Countdown", icon: "menubar.rectangle", isOn: Binding(
+                    get: { controller.settings.countdown.showMenuBarCountdown },
+                    set: { controller.settings.countdown.showMenuBarCountdown = $0; controller.commitSettings() }
                 ))
                 quickToggle("Mute All Sounds", icon: "speaker.slash.fill", isOn: Binding(
                     get: { controller.settings.sounds.mutedAll },

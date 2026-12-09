@@ -29,19 +29,17 @@ struct CountdownOverlayView: View {
                 }
             }
 
-            if controller.isRepositionMode {
-                Text("Drag Widget")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.yellow)
-            }
+            Text("Drag to move · Right-click for options")
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.45))
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.06, green: 0.22, blue: 0.14).opacity(0.90),
-                    Color(red: 0.10, green: 0.14, blue: 0.12).opacity(0.92)
+                    Color(red: 0.06, green: 0.22, blue: 0.14).opacity(0.92),
+                    Color(red: 0.10, green: 0.14, blue: 0.12).opacity(0.94)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -53,12 +51,12 @@ struct CountdownOverlayView: View {
                 .stroke(
                     controller.isRepositionMode
                         ? Color.yellow.opacity(0.85)
-                        : Color(red: 0.95, green: 0.78, blue: 0.32).opacity(0.50),
+                        : Color(red: 0.95, green: 0.78, blue: 0.32).opacity(0.55),
                     lineWidth: controller.isRepositionMode ? 2 : 1.2
                 )
         )
         .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
-        .frame(width: 248, height: 96)
+        .frame(width: 248, height: 102)
     }
 
     private func unitPill(value: Int, label: String) -> some View {

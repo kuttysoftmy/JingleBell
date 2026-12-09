@@ -275,8 +275,8 @@ public struct ChristmasTreeSettings: Codable, Equatable, Sendable {
         self.showStar = showStar
         self.showOrnaments = showOrnaments
         self.showGiftBoxes = showGiftBoxes
-        self.normalizedX = max(0.05, min(0.95, normalizedX))
-        self.normalizedY = max(0.05, min(0.95, normalizedY))
+        self.normalizedX = max(0.0, min(1.0, normalizedX))
+        self.normalizedY = max(0.0, min(1.0, normalizedY))
     }
 }
 
@@ -289,12 +289,12 @@ public struct SantaHatSettings: Codable, Equatable, Sendable {
     public var decorateJingleBellDockIcon: Bool
 
     public init(
-        isEnabled: Bool = true,
+        isEnabled: Bool = false,
         hatScale: Double = 1.0,
         offsetX: Double = 0.0,
         offsetY: Double = 0.0,
         hatCountAlongDock: Int = 7,
-        decorateJingleBellDockIcon: Bool = true
+        decorateJingleBellDockIcon: Bool = false
     ) {
         self.isEnabled = isEnabled
         self.hatScale = max(0.5, min(2.0, hatScale))
@@ -314,13 +314,13 @@ public struct CountdownSettings: Codable, Equatable, Sendable {
     public init(
         showDesktopWidget: Bool = true,
         showMenuBarCountdown: Bool = true,
-        normalizedX: Double = 0.12,
-        normalizedY: Double = 0.84
+        normalizedX: Double = 0.95,
+        normalizedY: Double = 0.90
     ) {
         self.showDesktopWidget = showDesktopWidget
         self.showMenuBarCountdown = showMenuBarCountdown
-        self.normalizedX = max(0.05, min(0.95, normalizedX))
-        self.normalizedY = max(0.05, min(0.95, normalizedY))
+        self.normalizedX = max(0.0, min(1.0, normalizedX))
+        self.normalizedY = max(0.0, min(1.0, normalizedY))
     }
 }
 
@@ -429,14 +429,14 @@ public struct JingleBellSettings: Codable, Equatable, Sendable {
         snowfall.maxAccumulationDepth = max(8.0, min(56.0, snowfall.maxAccumulationDepth))
         animals.frequency = max(0.2, min(2.0, animals.frequency))
         animals.maxSimultaneous = max(1, min(6, animals.maxSimultaneous))
-        tree.normalizedX = max(0.05, min(0.95, tree.normalizedX))
-        tree.normalizedY = max(0.05, min(0.95, tree.normalizedY))
+        tree.normalizedX = max(0.0, min(1.0, tree.normalizedX))
+        tree.normalizedY = max(0.0, min(1.0, tree.normalizedY))
         santaHats.hatScale = max(0.5, min(2.0, santaHats.hatScale))
         santaHats.offsetX = max(-60.0, min(60.0, santaHats.offsetX))
         santaHats.offsetY = max(-40.0, min(80.0, santaHats.offsetY))
         santaHats.hatCountAlongDock = max(1, min(14, santaHats.hatCountAlongDock))
-        countdown.normalizedX = max(0.05, min(0.95, countdown.normalizedX))
-        countdown.normalizedY = max(0.05, min(0.95, countdown.normalizedY))
+        countdown.normalizedX = max(0.0, min(1.0, countdown.normalizedX))
+        countdown.normalizedY = max(0.0, min(1.0, countdown.normalizedY))
         weather.rainIntensity = max(0.1, min(1.0, weather.rainIntensity))
         weather.windIntensity = max(0.1, min(1.0, weather.windIntensity))
         weather.sparkleIntensity = max(0.1, min(1.0, weather.sparkleIntensity))
