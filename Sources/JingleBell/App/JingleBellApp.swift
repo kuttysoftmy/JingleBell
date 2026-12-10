@@ -88,7 +88,8 @@ struct JingleBellApp: App {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: controller.settings.masterOverlayEnabled ? "bell.fill" : "bell.slash")
+                Image(nsImage: JingleBellMenuBarIcon.image(enabled: controller.settings.masterOverlayEnabled))
+                    .accessibilityLabel("JingleBell")
                 if controller.settings.countdown.showMenuBarCountdown {
                     Text(controller.countdown.menuBarCompactLabel)
                         .font(.caption.monospacedDigit())

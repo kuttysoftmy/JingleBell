@@ -21,12 +21,7 @@ struct DashboardView: View {
     private var heroHeader: some View {
         FestiveCard {
             HStack(spacing: 16) {
-                Image(systemName: controller.settings.masterOverlayEnabled ? "bell.badge.fill" : "bell.slash.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(controller.settings.masterOverlayEnabled ? ChristmasTheme.warmGold : .secondary)
-                    .frame(width: 52, height: 52)
-                    .background(ChristmasTheme.evergreen.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                JingleBellEmblemView(size: 52, isEnabled: controller.settings.masterOverlayEnabled)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("JingleBell")

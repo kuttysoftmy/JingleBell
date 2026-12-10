@@ -10,12 +10,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: "bell.badge.fill")
-                    .font(.title3)
-                    .foregroundStyle(ChristmasTheme.warmGold)
-                    .frame(width: 32, height: 32)
-                    .background(ChristmasTheme.evergreen.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                JingleBellEmblemView(size: 32, isEnabled: controller.settings.masterOverlayEnabled)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text("JingleBell")
